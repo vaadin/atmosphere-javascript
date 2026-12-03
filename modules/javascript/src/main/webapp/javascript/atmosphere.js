@@ -2560,6 +2560,25 @@
                 rq.force = true;
                 rq.suspend = false;
                 rq.timeout = 1000;
+                // During pagehide a synchronous XHR is deprecated and may be
+                // cancelled by the browser, so send the disconnect with a
+                // keepalive fetch, which is allowed to outlive the page.
+                // Keep the same GET request so the server side is unchanged.
+                if (atmosphere._pageHideState && typeof fetch === "function") {
+                    try {
+                        fetch(rq.url, {
+                            method: "GET",
+                            keepalive: true,
+                            credentials: "same-origin",
+                            cache: "no-store"
+                        })["catch"](function (e) {
+                            atmosphere.util.debug("Atmosphere: keepalive disconnect failed: " + e);
+                        });
+                        return;
+                    } catch (e) {
+                        atmosphere.util.debug("Atmosphere: keepalive fetch not possible, falling back to XHR: " + e);
+                    }
+                }
                 _executeRequest(rq);
             }
 
@@ -3435,8 +3454,13 @@
     // Patched from "unload": Chromium blocks unload listeners by default via
     // the unload permissions policy, so listen to pagehide instead
     atmosphere.util.on(window, "pagehide", function (event) {
-        atmosphere.util.debug(new Date() + " Atmosphere: " + "unload event");
-        atmosphere.unsubscribe();
+        atmosphere.util.debug(new Date() + " Atmosphere: " + "pagehide event");
+        atmosphere._pageHideState = true;
+        try {
+            atmosphere.unsubscribe();
+        } finally {
+            atmosphere._pageHideState = false;
+        }
     });
 
     // pagehide also fires when the page enters the back/forward cache, so
