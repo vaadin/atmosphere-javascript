@@ -2560,6 +2560,30 @@
                 rq.force = true;
                 rq.suspend = false;
                 rq.timeout = 1000;
+                // During pagehide a synchronous XHR is deprecated and may be
+                // cancelled by the browser, so send the disconnect with a
+                // keepalive fetch, which is allowed to outlive the page.
+                // Keep the same GET request so the server side is unchanged.
+                if (atmosphere._pageHideState && typeof fetch === "function") {
+                    try {
+                        // ["catch"] instead of .catch(): catch is a reserved
+                        // word in ES3 and YUI Compressor, used to minify
+                        // vaadinPush.js, fails to parse .catch(. Upstream
+                        // Atmosphere uses the same pattern, see
+                        // https://github.com/Atmosphere/atmosphere-javascript/commit/f9c0cb9920500378147d60c995dda3edf06cbc90
+                        fetch(rq.url, {
+                            method: "GET",
+                            keepalive: true,
+                            credentials: "same-origin",
+                            cache: "no-store"
+                        })["catch"](function (e) {
+                            atmosphere.util.debug("Atmosphere: keepalive disconnect failed: " + e);
+                        });
+                        return;
+                    } catch (e) {
+                        atmosphere.util.debug("Atmosphere: keepalive fetch not possible, falling back to XHR: " + e);
+                    }
+                }
                 _executeRequest(rq);
             }
 
@@ -3432,9 +3456,24 @@
         }
     })();
 
-    atmosphere.util.on(window, "unload", function (event) {
-        atmosphere.util.debug(new Date() + " Atmosphere: " + "unload event");
-        atmosphere.unsubscribe();
+    // Patched from "unload": Chromium blocks unload listeners by default via
+    // the unload permissions policy, so listen to pagehide instead
+    atmosphere.util.on(window, "pagehide", function (event) {
+        atmosphere.util.debug(new Date() + " Atmosphere: " + "pagehide event");
+        atmosphere._pageHideState = true;
+        try {
+            atmosphere.unsubscribe();
+        } finally {
+            atmosphere._pageHideState = false;
+        }
+    });
+
+    // pagehide also fires when the page enters the back/forward cache, so
+    // reload a restored page instead of resuming it without a push connection
+    atmosphere.util.on(window, "pageshow", function (event) {
+        if (event.persisted) {
+            window.location.reload();
+        }
     });
 
     atmosphere.util.on(window, "beforeunload", function (event) {
