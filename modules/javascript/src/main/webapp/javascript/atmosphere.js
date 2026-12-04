@@ -2566,6 +2566,11 @@
                 // Keep the same GET request so the server side is unchanged.
                 if (atmosphere._pageHideState && typeof fetch === "function") {
                     try {
+                        // ["catch"] instead of .catch(): catch is a reserved
+                        // word in ES3 and YUI Compressor, used to minify
+                        // vaadinPush.js, fails to parse .catch(. Upstream
+                        // Atmosphere uses the same pattern, see
+                        // https://github.com/Atmosphere/atmosphere-javascript/commit/f9c0cb9920500378147d60c995dda3edf06cbc90
                         fetch(rq.url, {
                             method: "GET",
                             keepalive: true,
